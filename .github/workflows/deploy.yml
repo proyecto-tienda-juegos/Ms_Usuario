@@ -40,7 +40,7 @@ jobs:
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_USER: ${{ secrets.SSH_USER }}
-      SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      SSH_PRIVATE_KEY_B64: ${{ secrets.SSH_PRIVATE_KEY_B64 }}
       SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
 
     steps:
@@ -49,10 +49,12 @@ jobs:
       - name: Validar configuración
         run: |
           set -e
+
           test -n "$SSH_HOST" || { echo "Falta SSH_HOST"; exit 1; }
           test -n "$SSH_USER" || { echo "Falta SSH_USER"; exit 1; }
-          test -n "$SSH_PRIVATE_KEY" || { echo "Falta SSH_PRIVATE_KEY"; exit 1; }
+          test -n "$SSH_PRIVATE_KEY_B64" || { echo "Falta SSH_PRIVATE_KEY_B64"; exit 1; }
           test -n "$SSH_KNOWN_HOSTS" || { echo "Falta SSH_KNOWN_HOSTS"; exit 1; }
+
           echo "Configuracion validada"
 
       - name: Generar .env desde los Secrets
@@ -86,25 +88,30 @@ jobs:
           } > .env
 
       - name: Configurar SSH
+        shell: bash
         run: |
           set -e
 
           install -m 700 -d ~/.ssh
 
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
+          printf '%s' "$SSH_PRIVATE_KEY_B64" | base64 --decode > ~/.ssh/id_deploy
+
           chmod 600 ~/.ssh/id_deploy
+
+          ssh-keygen -y -f ~/.ssh/id_deploy > /dev/null
 
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
-
-          ssh-keygen -y -f ~/.ssh/id_deploy > /dev/null
 
           echo "Llave SSH valida"
 
       - name: Probar conexión SSH
         run: |
+          set -e
+
           ssh -i ~/.ssh/id_deploy \
             -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
             "echo Conexion SSH exitosa"
@@ -114,6 +121,8 @@ jobs:
           set -e
 
           ssh -i ~/.ssh/id_deploy \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
             "mkdir -p '$APP_DIR'"
 
@@ -122,17 +131,31 @@ jobs:
             --exclude '.github' \
             --exclude 'target' \
             --exclude '.idea' \
-            -e "ssh -i ~/.ssh/id_deploy" \
+            --exclude '.env' \
+            -e "ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
             ./ "$SSH_USER@$SSH_HOST:$APP_DIR/"
+
+          scp -i ~/.ssh/id_deploy \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            .env "$SSH_USER@$SSH_HOST:$APP_DIR/.env"
 
       - name: Desplegar con Docker Compose
         run: |
+          set -e
+
           ssh -i ~/.ssh/id_deploy \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
             "cd '$APP_DIR' && docker compose up -d --build --remove-orphans && docker image prune -f"
 
       - name: Verificar despliegue
         run: |
+          set -e
+
           ssh -i ~/.ssh/id_deploy \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
             "cd '$APP_DIR' && docker compose ps"
