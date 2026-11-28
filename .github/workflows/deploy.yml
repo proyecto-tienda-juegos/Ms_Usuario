@@ -17,13 +17,17 @@ env:
   APP_DIR: /home/ubuntu/Ms_Usuario
 
 jobs:
+
   build:
+    name: Compilar proyecto
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Descargar código
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Configurar Java 21
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
@@ -33,6 +37,7 @@ jobs:
         run: mvn -B verify
 
   deploy:
+    name: Desplegar en EC2
     needs: build
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -44,9 +49,14 @@ jobs:
       SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
 
     steps:
-      - uses: actions/checkout@v4
+
+      - name: Descargar código
+        uses: actions/checkout@v4
+
+      # VALIDAR SECRETOS
 
       - name: Validar configuración
+        shell: bash
         run: |
           set -e
 
@@ -57,7 +67,10 @@ jobs:
 
           echo "Configuracion validada"
 
-      - name: Generar .env desde los Secrets
+      # GENERAR ARCHIVO ENV
+
+      - name: Generar archivo .env
+        shell: bash
         env:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
@@ -87,36 +100,49 @@ jobs:
             printf 'PUBLIC_HOST=%s\n' "$PUBLIC_HOST"
           } > .env
 
+          echo "Archivo .env generado"
+
+      # CONFIGURAR SSH CON BASE64
+
       - name: Configurar SSH
         shell: bash
         run: |
           set -e
 
-          install -m 700 -d ~/.ssh
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
 
           printf '%s' "$SSH_PRIVATE_KEY_B64" | base64 --decode > ~/.ssh/id_deploy
 
           chmod 600 ~/.ssh/id_deploy
+
+          echo "Validando llave privada..."
 
           ssh-keygen -y -f ~/.ssh/id_deploy > /dev/null
 
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-          echo "Llave SSH valida"
+          echo "LLAVE SSH VALIDA"
+
+      # PROBAR CONEXION
 
       - name: Probar conexión SSH
+        shell: bash
         run: |
           set -e
 
           ssh -i ~/.ssh/id_deploy \
-            -o BatchMode=yes \
             -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
-            "echo Conexion SSH exitosa"
+            "echo CONEXION_SSH_EXITOSA"
 
-      - name: Copiar archivos al servidor
+      # CREAR DIRECTORIO
+
+      - name: Crear directorio en EC2
+        shell: bash
         run: |
           set -e
 
@@ -125,6 +151,13 @@ jobs:
             -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
             "mkdir -p '$APP_DIR'"
+
+      # COPIAR ARCHIVOS
+
+      - name: Copiar archivos al servidor
+        shell: bash
+        run: |
+          set -e
 
           rsync -r --delete --omit-dir-times \
             --exclude '.git' \
@@ -140,7 +173,12 @@ jobs:
             -o StrictHostKeyChecking=yes \
             .env "$SSH_USER@$SSH_HOST:$APP_DIR/.env"
 
+          echo "Archivos copiados correctamente"
+
+      # DESPLEGAR DOCKER
+
       - name: Desplegar con Docker Compose
+        shell: bash
         run: |
           set -e
 
@@ -148,9 +186,25 @@ jobs:
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
-            "cd '$APP_DIR' && docker compose up -d --build --remove-orphans && docker image prune -f"
+            "cd '$APP_DIR' && sudo docker compose up -d --build --remove-orphans"
+
+          echo "Despliegue Docker completado"
+
+      # LIMPIAR IMAGENES ANTIGUAS
+
+      - name: Limpiar imágenes Docker
+        shell: bash
+        run: |
+          ssh -i ~/.ssh/id_deploy \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "$SSH_USER@$SSH_HOST" \
+            "sudo docker image prune -f"
+
+      # VERIFICAR CONTENEDORES
 
       - name: Verificar despliegue
+        shell: bash
         run: |
           set -e
 
@@ -158,4 +212,6 @@ jobs:
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
             "$SSH_USER@$SSH_HOST" \
-            "cd '$APP_DIR' && docker compose ps"
+            "cd '$APP_DIR' && sudo docker compose ps"
+
+          echo "CI/CD MS-USUARIO FINALIZADO"
