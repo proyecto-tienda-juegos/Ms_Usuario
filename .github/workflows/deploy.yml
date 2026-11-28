@@ -154,26 +154,40 @@ jobs:
 
       # COPIAR ARCHIVOS
 
-      - name: Copiar archivos al servidor
+
+      - name: Configurar SSH y validar llave
         shell: bash
+        env:
+          SSH_PRIVATE_KEY_B64: ${{ secrets.SSH_PRIVATE_KEY_B64 }}
         run: |
           set -e
 
-          rsync -r --delete --omit-dir-times \
-            --exclude '.git' \
-            --exclude '.github' \
-            --exclude 'target' \
-            --exclude '.idea' \
-            --exclude '.env' \
-            -e "ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
-            ./ "$SSH_USER@$SSH_HOST:$APP_DIR/"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
 
-          scp -i ~/.ssh/id_deploy \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            .env "$SSH_USER@$SSH_HOST:$APP_DIR/.env"
+          echo "Verificando secreto..."
 
-          echo "Archivos copiados correctamente"
+          if [ -z "$SSH_PRIVATE_KEY_B64" ]; then
+            echo "ERROR: El secreto está vacío"
+            exit 1
+          fi
+
+          echo "Decodificando llave..."
+
+          printf '%s' "$SSH_PRIVATE_KEY_B64" | base64 --decode > ~/.ssh/id_deploy
+
+          chmod 600 ~/.ssh/id_deploy
+
+          echo "Verificando encabezado..."
+
+          head -n 1 ~/.ssh/id_deploy
+
+          echo "Validando llave con OpenSSH..."
+
+          ssh-keygen -y -f ~/.ssh/id_deploy > /dev/null
+
+          echo "LLAVE SSH VALIDA"
+
 
       # DESPLEGAR DOCKER
 
