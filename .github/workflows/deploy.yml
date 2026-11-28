@@ -87,21 +87,32 @@ jobs:
 
       - name: Configurar SSH
         run: |
+          set -e
+
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
+
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
+
+          ssh-keygen -y -f ~/.ssh/id_deploy > /dev/null
+
+          echo "Llave SSH valida"
 
       - name: Probar conexión SSH
         run: |
           ssh -i ~/.ssh/id_deploy \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            "$SSH_USER@$SSH_HOST" "echo Conexion SSH exitosa"
+            "$SSH_USER@$SSH_HOST" \
+            "echo Conexion SSH exitosa"
 
       - name: Copiar archivos al servidor
         run: |
+          set -e
+
           ssh -i ~/.ssh/id_deploy \
             "$SSH_USER@$SSH_HOST" \
             "mkdir -p '$APP_DIR'"
