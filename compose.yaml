@@ -1,0 +1,45 @@
+name: ms-usuario
+
+# Despliegue independiente: este servicio + su propia base de datos.
+# Uso:  cp .env.example .env   (editar valores)  ->  docker compose up -d --build
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ms-usuario-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en .env}
+      MYSQL_DATABASE: usuario_db
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$$MYSQL_ROOT_PASSWORD"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # La BD NO se publica: solo es accesible desde el servicio (red interna).
+
+  ms-usuario:
+    build: .
+    image: ms-usuario:latest
+    container_name: ms-usuario
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Define JWT_SECRET en .env (min. 32 caracteres, igual que el Gateway)}
+      EUREKA_URL: ${EUREKA_URL:?Define EUREKA_URL en .env}
+      API_GATEWAY_URL: ${API_GATEWAY_URL:?Define API_GATEWAY_URL en .env}
+      # IP o dominio PUBLICO de este servicio: es lo que Eureka entrega a los demas.
+      EUREKA_INSTANCE_IP_ADDRESS: ${PUBLIC_HOST:?Define PUBLIC_HOST en .env}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+volumes:
+  mysql_data:
