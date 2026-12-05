@@ -1,5 +1,6 @@
 package com.tienda.usuario.service;
 
+import com.tienda.usuario.messaging.UsuarioEventPublisher;
 import com.tienda.usuario.model.Usuario;
 import com.tienda.usuario.repository.UsuarioRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,11 +13,14 @@ import java.util.Optional;
 public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
+    private final UsuarioEventPublisher publisher;
 
     // Inyección de dependencias por constructor (buena práctica de Spring)
     @Autowired
-    public UsuarioService(UsuarioRepository usuarioRepository) {
+    public UsuarioService(UsuarioRepository usuarioRepository,
+                          UsuarioEventPublisher publisher) {
         this.usuarioRepository = usuarioRepository;
+        this.publisher = publisher;
     }
 
     public List<Usuario> listarTodos() {
@@ -28,7 +32,9 @@ public class UsuarioService {
     }
 
     public Usuario crear(Usuario usuario) {
-        return usuarioRepository.save(usuario);
+        Usuario guardado = usuarioRepository.save(usuario);
+        publisher.publicarUsuarioCreado(guardado.getId(), guardado.getEmail(), guardado.getNombre());
+        return guardado;
     }
 
     public Optional<Usuario> actualizar(Long id, Usuario datosNuevos) {
